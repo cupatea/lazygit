@@ -18,23 +18,7 @@ import (
 	"github.com/jesseduffield/lazygit/pkg/utils"
 	"github.com/kyokomi/emoji/v2"
 	"github.com/samber/lo"
-	"github.com/sasha-s/go-deadlock"
 	"github.com/stefanhaller/git-todo-parser/todo"
-)
-
-type pipeSetCacheKey struct {
-	commitHash  string
-	commitCount int
-	divergence  models.Divergence
-}
-
-var (
-	pipeSetCache = make(map[pipeSetCacheKey][][]graph.Pipe)
-	mutex        deadlock.Mutex
-
-	// The pipes have the colors of the authors of the commits they start at,
-	// so they are only good for as long as these colors don't change
-	pipeSetCacheAuthorColors = authors.ColorsVersion()
 )
 
 func GetCommitListDisplayStrings(
@@ -57,10 +41,8 @@ func GetCommitListDisplayStrings(
 	showGraph bool,
 	graphSymbolSet graph.SymbolSet,
 	bisectInfo *git_commands.BisectInfo,
+	listCache *CommitListCache,
 ) [][]string {
-	mutex.Lock()
-	defer mutex.Unlock()
-
 	if len(commits) == 0 {
 		return nil
 	}
@@ -91,12 +73,11 @@ func GetCommitListDisplayStrings(
 
 			if localSectionStart > 0 {
 				// we have some remote commits
-				pipeSets := loadPipesets(commits[:localSectionStart])
 				if startIdx < localSectionStart {
 					// some of the remote commits are visible
 					start := startIdx
 					end := min(endIdx, localSectionStart)
-					graphPipeSets := pipeSets[start:end]
+					graphPipeSets := listCache.graph.pipeSets(commits[:localSectionStart], start, end)
 					graphCommits := commits[start:end]
 					graphLines := graph.RenderAux(
 						graphPipeSets,
@@ -109,12 +90,12 @@ func GetCommitListDisplayStrings(
 			}
 			if localSectionStart < len(commits) {
 				// we have some local commits
-				pipeSets := loadPipesets(commits[localSectionStart:])
 				if localSectionStart < endIdx {
 					// some of the local commits are visible
 					graphOffset := max(startIdx, localSectionStart)
 					pipeSetOffset := max(startIdx-localSectionStart, 0)
-					graphPipeSets := pipeSets[pipeSetOffset : endIdx-localSectionStart]
+					graphPipeSets := listCache.graph.pipeSets(
+						commits[localSectionStart:], pipeSetOffset, endIdx-localSectionStart)
 					graphCommits := commits[graphOffset:endIdx]
 					graphLines := graph.RenderAux(
 						graphPipeSets,
@@ -134,9 +115,11 @@ func GetCommitListDisplayStrings(
 			// but we'll never include TODO commits as part of the graph because it'll be messy)
 			graphOffset := max(startIdx, rebaseOffset)
 
-			pipeSets := loadPipesets(commits[rebaseOffset:])
-			pipeSetOffset := max(startIdx-rebaseOffset, 0)
-			graphPipeSets := pipeSets[pipeSetOffset:max(endIdx-rebaseOffset, 0)]
+			var graphPipeSets [][]graph.Pipe
+			if rebaseOffset < endIdx {
+				pipeSetOffset := max(startIdx-rebaseOffset, 0)
+				graphPipeSets = listCache.graph.pipeSets(commits[rebaseOffset:], pipeSetOffset, endIdx-rebaseOffset)
+			}
 			graphCommits := commits[graphOffset:endIdx]
 			graphLines := graph.RenderAux(
 				graphPipeSets,
@@ -168,10 +151,10 @@ func GetCommitListDisplayStrings(
 		}))
 
 	reservedWidths := getReservedColumnWidths(
-		commits, common.UserConfig().Gui.CommitHashLength, fullDescription,
+		listCache, commits, common.UserConfig().Gui.CommitHashLength, fullDescription,
 		timeFormat, shortTimeFormat, now, bisectInfo)
 
-	mergedIntoLocalMainBranch := branchstack.CommitsMergedIntoLocalMainBranch(
+	mergedIntoLocalMainBranch := listCache.merged.get(
 		commits, branches, common.UserConfig().Git.MainBranches)
 
 	lines := make([][]string, 0, len(filteredCommits))
@@ -222,6 +205,7 @@ type reservedColumnWidths struct {
 
 // precondition: commits is not empty
 func getReservedColumnWidths(
+	listCache *CommitListCache,
 	commits []*models.Commit,
 	hashLength int,
 	fullDescription bool,
@@ -230,17 +214,7 @@ func getReservedColumnWidths(
 	now time.Time,
 	bisectInfo *git_commands.BisectInfo,
 ) reservedColumnWidths {
-	result := reservedColumnWidths{}
-
-	for _, commit := range commits {
-		result.hash = max(result.hash, utils.StringWidth(getHashText(commit, hashLength)))
-		if commit.IsTODO() {
-			result.action = max(result.action, utils.StringWidth(getActionText(commit)))
-		}
-		bisectStatus := getBisectStatus(commit.Hash(), bisectInfo)
-		result.bisect = max(result.bisect,
-			utils.StringWidth(getBisectStatusText(bisectStatus, bisectInfo)))
-	}
+	result := listCache.widths.get(commits, hashLength, bisectInfo)
 
 	if fullDescription {
 		// Formatting the date of every commit on every render would be too
@@ -259,6 +233,23 @@ func getReservedColumnWidths(
 	return result
 }
 
+// widen makes the hash, bisect and action columns wide enough for commits
+func (self *reservedColumnWidths) widen(
+	commits []*models.Commit,
+	hashLength int,
+	bisectInfo *git_commands.BisectInfo,
+) {
+	for _, commit := range commits {
+		self.hash = max(self.hash, utils.StringWidth(getHashText(commit, hashLength)))
+		if commit.IsTODO() {
+			self.action = max(self.action, utils.StringWidth(getActionText(commit)))
+		}
+		bisectStatus := getBisectStatus(commit.Hash(), bisectInfo)
+		self.bisect = max(self.bisect,
+			utils.StringWidth(getBisectStatusText(bisectStatus, bisectInfo)))
+	}
+}
+
 // precondition: slice is not empty
 func indexOfFirstNonTODOCommit(commits []*models.Commit) int {
 	for i, commit := range commits {
@@ -269,34 +260,6 @@ func indexOfFirstNonTODOCommit(commits []*models.Commit) int {
 
 	// shouldn't land here
 	return 0
-}
-
-func loadPipesets(commits []*models.Commit) [][]graph.Pipe {
-	if pipeSetCacheAuthorColors != authors.ColorsVersion() {
-		pipeSetCache = make(map[pipeSetCacheKey][][]graph.Pipe)
-		pipeSetCacheAuthorColors = authors.ColorsVersion()
-	}
-
-	// given that our cache key is a commit hash and a commit count, it's very important that we don't actually try to render pipes
-	// when dealing with things like filtered commits.
-	cacheKey := pipeSetCacheKey{
-		commitHash:  commits[0].Hash(),
-		commitCount: len(commits),
-		divergence:  commits[0].Divergence,
-	}
-
-	pipeSets, ok := pipeSetCache[cacheKey]
-	if !ok {
-		// pipe sets are unique to a commit head. and a commit count. Sometimes we haven't loaded everything for that.
-		// so let's just cache it based on that.
-		getStyle := func(commit *models.Commit) *style.TextStyle {
-			return authors.AuthorStyle(commit.AuthorName)
-		}
-		pipeSets = graph.GetPipeSets(commits, getStyle)
-		pipeSetCache[cacheKey] = pipeSets
-	}
-
-	return pipeSets
 }
 
 // similar to the git_commands.BisectStatus but more gui-focused
@@ -384,8 +347,8 @@ func getActionText(commit *models.Commit) string {
 
 	text := commit.Action.String()
 	// Only show the flag for fixup commands (where -C changes the meaning)
-	if commit.ActionFlag != "" && commit.Action == todo.Fixup {
-		text += " " + commit.ActionFlag
+	if commit.ActionFlag() != "" && commit.Action == todo.Fixup {
+		text += " " + commit.ActionFlag()
 	}
 	return text
 }
@@ -442,12 +405,12 @@ func displayCommit(
 
 	tagString := ""
 	if fullDescription {
-		if commit.ExtraInfo != "" {
-			tagString = style.FgMagenta.SetBold().Sprint(commit.ExtraInfo) + " "
+		if commit.ExtraInfo() != "" {
+			tagString = style.FgMagenta.SetBold().Sprint(commit.ExtraInfo()) + " "
 		}
 	} else {
-		if len(commit.Tags) > 0 {
-			tagString = theme.DiffTerminalColor.SetBold().Sprint(strings.Join(commit.Tags, " ")) + " "
+		if len(commit.Tags()) > 0 {
+			tagString = theme.DiffTerminalColor.SetBold().Sprint(strings.Join(commit.Tags(), " ")) + " "
 		}
 
 		if branchHeadsToVisualize.Includes(commit.Hash()) &&

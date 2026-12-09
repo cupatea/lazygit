@@ -728,6 +728,8 @@ keybinding:
       - "5"
     focusMainView: "0"
     jumpToFile: <ctrl+g>
+    jumpBack: [<alt+left>, <alt+b>]
+    jumpForward: [<alt+right>, <alt+f>]
     nextMatch: "n"
     prevMatch: "N"
     startSearch: /
@@ -880,6 +882,7 @@ keybinding:
     toggleSelectHunk: a
     pickBothHunks: b
     editSelectHunk: E
+    showOriginOfLine: <enter>
   submodules:
     init: i
     update: u

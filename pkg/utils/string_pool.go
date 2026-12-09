@@ -1,14 +1,34 @@
 package utils
 
-import "sync"
+import (
+	"strings"
+	"sync"
+)
 
 // A simple string pool implementation that can help reduce memory usage for
 // cases where the same string is used multiple times.
+//
+// The zero value is an empty pool, and a pool can be used concurrently.
 type StringPool struct {
-	sync.Map
+	mutex   sync.Mutex
+	entries map[string]*string
 }
 
 func (self *StringPool) Add(s string) *string {
-	poolEntry, _ := self.LoadOrStore(s, &s)
-	return poolEntry.(*string)
+	self.mutex.Lock()
+	defer self.mutex.Unlock()
+
+	if poolEntry, ok := self.entries[s]; ok {
+		return poolEntry
+	}
+
+	if self.entries == nil {
+		self.entries = make(map[string]*string)
+	}
+
+	// If s is part of a longer string, such as a line of output from git,
+	// keeping s in the pool would keep the whole string in memory
+	s = strings.Clone(s)
+	self.entries[s] = &s
+	return &s
 }

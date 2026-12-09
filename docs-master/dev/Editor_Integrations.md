@@ -37,3 +37,75 @@ The args don't replace the files in the env vars; they add their files to the en
 ### Checking for support
 
 Older versions of lazygit exit with an error if you pass these args, and they ignore the env vars. To check whether the lazygit that you run supports them, look for `--base-config-file` and `--override-config-file` in the output of `lazygit --help`. Note that lazygit prints the help text to stderr.
+
+## Showing where a line came from
+
+An editor can offer a command that shows the commit that last changed the line at the cursor. For this, run lazygit with `--blame=<path>:<line>` (or `-b`) in a terminal of the editor. Lazygit then selects that commit in the commits panel, focuses its diff, and selects the line there. The user sees the whole change and the commits around it.
+
+- The path is absolute, or relative to the directory that lazygit is started in. Lines are numbered from 1.
+- Lazygit opens the repo that the file is in, so your integration doesn't need to find it. If you pass `--path`, `--work-tree` or `--git-dir`, lazygit opens that repo instead, and shows an error if the file isn't in it. If the file isn't in any repo, lazygit prints an error and exits.
+- Pass the number of the line in the file on disk. If the user has unsaved changes in the editor, the line at the cursor may have another number there.
+- Changes that aren't staged don't count. For a line that they change, lazygit shows the origin of the line of the index that it replaces. For a line that only the working tree or the index has, lazygit shows an error that the line hasn't been committed yet.
+- In a large repo, the commit may be further down the list than lazygit has loaded yet. Lazygit then waits until the commit has loaded, and says in the diff pane which commit it waits for.
+- Lazygit shows errors that it finds after it has started in a popup, for example if the file has fewer lines. It keeps running, so the user can go on using it.
+- `--blame` can't be combined with `--filter`.
+
+### Checking for support
+
+Older versions of lazygit exit with an error if you pass `--blame`. To check whether the lazygit that you run supports it, look for `--blame` in the output of `lazygit --help`.
+
+## Sending requests to a running lazygit
+
+An integration may offer commands that start lazygit with an arg, for example `--blame=<path>:<line>` to show the commit that last changed the line at the cursor, or `--filter=<path>` to show the history of a file. If lazygit runs in the editor's terminal already, quitting it and starting a new one loses what the user was doing in it, such as a commit message that they were typing. The new lazygit also has to load the commits again. Instead, your integration can send the request to the lazygit that is running:
+
+- Start lazygit with `--listen=<socket>`. It then listens for requests at a Unix domain socket at that path. This works on Windows too.
+- To send a request, run `lazygit --server=<socket>` together with `--blame` or `--filter`. This doesn't start the UI. It sends the request to the lazygit that listens at the socket, waits until that lazygit accepts or rejects it, and exits.
+
+`--server` supports every arg that it makes sense for. Currently these are `--blame` and `--filter`.
+
+### Exit codes
+
+`lazygit --server` exits with:
+
+- 0 if the listening lazygit accepted the request.
+- 3 if no lazygit listens at the socket, for example because the user quit it. Start a new lazygit with `--listen=<socket>` and the same `--blame` or `--filter` arg then.
+- 1 if the listening lazygit rejected the request, or didn't take it within 5 seconds. Lazygit rejects a request while a popup is open, such as the commit message panel with a message that the user is typing, or a menu that waits for an answer. It also rejects it while an operation is in progress, and while it runs another program in its terminal, such as an editor. `lazygit --server` prints the reason on stderr, so show it to the user. It also exits with 1 if its args are invalid.
+
+So your integration doesn't need to keep track of whether lazygit is still running. Send the request with `--server` first, and start a new lazygit if that exits with 3.
+
+`lazygit --server` never waits for a key before it exits, even if `LAZYGIT_PAUSE_ON_ERROR` is set (see [Keeping error messages on screen](#keeping-error-messages-on-screen)).
+
+### What lazygit does with a request
+
+The listening lazygit does what the arg does at startup. It also turns off the modes that would keep it from showing the result in the same way:
+
+- For `--blame`, it turns off filtering and diffing mode, and switches to the screen mode of the `gui.screenMode` config. The commit may not be in the filtered list, and in diffing mode the diff pane shows a diff against another commit.
+- For `--filter`, it replaces a filter by an author, and turns off diffing mode. It focuses the commits panel and switches to the half screen mode, as `--filter` does at startup.
+
+If the path is in another repo than the one that lazygit has open, lazygit switches to that repo first. If that repo is a submodule of the current one, directly or through other submodules, escape goes back to the current repo, as after entering the submodule from the submodules panel.
+
+Lazygit answers once it has started on the request, so `lazygit --server` may exit before the result is shown. If an error happens after that, for example because the line isn't committed yet, lazygit shows it in a popup, as it does for `--blame` at startup.
+
+The request doesn't bring lazygit's terminal to the front. Your integration has to show the terminal itself.
+
+### Details
+
+- Relative paths are relative to the directory that the lazygit process with the arg was started in. This holds for `--blame` and `--filter` with `--server` too: they are relative to the directory of `lazygit --server`, not to that of the listening lazygit.
+- Use a separate socket path for each lazygit. If another lazygit listens at the path already, lazygit exits with an error at startup. The same happens if it can't create the socket, for example because its directory doesn't exist or the path is too long. Operating systems limit the path of a Unix domain socket to about 100 bytes.
+- Lazygit removes the socket when it quits, also if SIGHUP or SIGTERM terminate it, for example because its terminal closes. If a lazygit didn't quit cleanly and left its socket behind, the next lazygit that listens at the path replaces it.
+
+### Checking for support
+
+Older versions of lazygit exit with an error if you pass `--listen` or `--server`. To check whether the lazygit that you run supports them, look for `--server` in the output of `lazygit --help`. If it is there, `--server` supports both `--blame` and `--filter`.
+
+## Keeping error messages on screen
+
+If your integration runs lazygit in a terminal that closes when lazygit exits, the user can't read the message of an error that lazygit exits with. For example, lazygit exits with an error if the file of `--blame` isn't in a git repository. To keep the terminal open, set the environment variable `LAZYGIT_PAUSE_ON_ERROR` to any value but an empty string for this lazygit. Before lazygit exits with an exit code other than 0, it then prints "Press any key to continue..." and waits for a key.
+
+- This covers the errors that lazygit reports at startup, the errors that end the UI, and crashes of the UI. A crash in some other part of lazygit still makes it exit right away.
+- Lazygit doesn't wait if stdin isn't a terminal.
+- After the key, lazygit exits with the same exit code as without the variable.
+
+Don't run lazygit through a shell that waits for a key after lazygit exits, such as `sh -c 'lazygit; read'`. Lazygit is a child process of the shell then, and some editors, such as VS Code, ask whether to terminate the running processes when the user closes such a terminal.
+
+Older versions of lazygit ignore the variable, so you can set it without checking which version you run.

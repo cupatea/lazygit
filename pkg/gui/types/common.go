@@ -420,6 +420,12 @@ type Model struct {
 	// one and the same
 	ReflogCommits []*models.Commit
 
+	// The commits of Commits that git log returned, with what the next
+	// refresh needs to reuse them; nil if it can't
+	CommitLog *git_commands.CommitLog
+	// The same for SubCommits
+	SubCommitLog *git_commands.CommitLog
+
 	BisectInfo                          *git_commands.BisectInfo
 	WorkingTreeStateAtLastCommitRefresh models.WorkingTreeState
 	CommitsWereFilteredAtLastRefresh    bool
@@ -531,6 +537,17 @@ const (
 	SCREEN_HALF
 	SCREEN_FULL
 )
+
+func ParseScreenMode(screenModeArg string) ScreenMode {
+	switch screenModeArg {
+	case "half":
+		return SCREEN_HALF
+	case "full":
+		return SCREEN_FULL
+	default:
+		return SCREEN_NORMAL
+	}
+}
 
 // Returning this error from a handler quits lazygit like gocui.ErrQuit does,
 // and then prints the message in the terminal.

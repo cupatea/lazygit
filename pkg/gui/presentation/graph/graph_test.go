@@ -275,6 +275,37 @@ func TestRenderCommitGraph(t *testing.T) {
 	}
 }
 
+func TestRenderCommitGraphWithCutLines(t *testing.T) {
+	hashPool := &utils.StringPool{}
+
+	// m merges "far", which is 115 rows below it
+	commits := []*models.Commit{models.NewCommit(hashPool, models.NewCommitOpts{Hash: "m", Parents: []string{"a1", "far"}})}
+	for i := 1; i <= 114; i++ {
+		parent := fmt.Sprintf("a%d", i+1)
+		if i == 114 {
+			parent = "far"
+		}
+		commits = append(commits, models.NewCommit(hashPool, models.NewCommitOpts{Hash: fmt.Sprintf("a%d", i), Parents: []string{parent}}))
+	}
+	commits = append(commits,
+		models.NewCommit(hashPool, models.NewCommitOpts{Hash: "far", Parents: []string{"root"}}),
+		models.NewCommit(hashPool, models.NewCommitOpts{Hash: "root"}))
+
+	getStyle := func(c *models.Commit) *style.TextStyle { return &style.FgDefault }
+	for _, symbolSet := range []SymbolSet{BoxDrawingSymbols, BranchDrawingSymbols} {
+		lines := lo.Map(RenderCommitGraph(commits, hashPool.Add("blah"), getStyle, symbolSet),
+			func(line string, _ int) string {
+				line = strings.TrimSpace(utils.Decolorise(line))
+				return strings.Map(func(r rune) rune { return lo.ValueOr(branchDrawingLookAlikes, r, r) }, line)
+			})
+
+		// The line from m to "far" ends in an arrow five rows below m, and
+		// comes back with an arrow five rows above "far"
+		assert.Equal(t, []string{"◎─╮", "○ │", "○ │", "○ │", "○ │", "○ ↓", "○", "○"}, lines[0:8])
+		assert.Equal(t, []string{"○", "○", "○ ↑", "○ │", "○ │", "○ │", "○ │", "○─╯", "○"}, lines[108:117])
+	}
+}
+
 // Box drawing look-alikes for the branch drawing symbols, so that the expected
 // output in tests is readable. The box drawing characters of the graph never
 // use ┤ and ┼; here they stand for the symbols that have two bends. Commit
@@ -283,6 +314,8 @@ var branchDrawingLookAlikes = func() map[rune]rune {
 	lookAlikes := map[rune]rune{
 		'\uf5d0': '─',
 		'\uf5d1': '│',
+		'\uf5d4': '↓', // │ fading out towards the bottom
+		'\uf5d5': '↑', // │ fading out towards the top
 		'\uf5d6': '╭',
 		'\uf5d7': '╮',
 		'\uf5d8': '╰',
@@ -905,7 +938,7 @@ func TestGetNextPipes(t *testing.T) {
 
 	for _, test := range tests {
 		getStyle := func(c *models.Commit) *style.TextStyle { return &style.FgDefault }
-		pipes := getNextPipes(test.prevPipes, test.commit, getStyle)
+		pipes := getNextPipes(test.prevPipes, []*models.Commit{test.commit}, 0, cutLines{}, getStyle)
 		// rendering cells so that it's easier to see what went wrong
 		actualStr := renderPipeSet(pipes, pool("selected"), nil, BoxDrawingSymbols)
 		expectedStr := renderPipeSet(test.expected, pool("selected"), nil, BoxDrawingSymbols)
@@ -931,6 +964,54 @@ func BenchmarkRenderCommitGraph(b *testing.B) {
 	for b.Loop() {
 		RenderCommitGraph(commits, hashPool.Add("selected"), getStyle, BoxDrawingSymbols)
 	}
+}
+
+// In large repositories such as the linux kernel, hundreds of lines run
+// through each row of the graph
+func BenchmarkGetPipeSetsWithManyLines(b *testing.B) {
+	oldColorLevel := color.ForceSetColorLevel(terminfo.ColorLevelMillions)
+	defer color.ForceSetColorLevel(oldColorLevel)
+
+	hashPool := &utils.StringPool{}
+
+	commits := generateCommitsWithManyLines(hashPool, 300, 40)
+	getStyle := func(commit *models.Commit) *style.TextStyle {
+		return authors.AuthorStyle(commit.AuthorName)
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		GetPipeSets(commits, getStyle)
+	}
+}
+
+// generateCommitsWithManyLines returns lineCount chains of commits with depth
+// commits each, side by side, so that each row of the graph has lineCount
+// lines. Every seventh commit also merges a commit from the next chain. All
+// chains end in a common root commit.
+func generateCommitsWithManyLines(hashPool *utils.StringPool, lineCount int, depth int) []*models.Commit {
+	hash := func(line int, level int) string {
+		if level == depth {
+			return "root"
+		}
+		return fmt.Sprintf("%d-%d", line, level)
+	}
+
+	commits := make([]*models.Commit, 0, lineCount*depth+1)
+	for level := range depth {
+		for line := range lineCount {
+			parents := []string{hash(line, level+1)}
+			if len(commits)%7 == 0 && level+3 < depth {
+				parents = append(parents, hash((line+1)%lineCount, level+3))
+			}
+			commits = append(commits, models.NewCommit(hashPool, models.NewCommitOpts{
+				Hash:       hash(line, level),
+				AuthorName: fmt.Sprintf("Author %d", line%10),
+				Parents:    parents,
+			}))
+		}
+	}
+
+	return append(commits, models.NewCommit(hashPool, models.NewCommitOpts{Hash: "root", AuthorName: "Root"}))
 }
 
 func generateCommits(hashPool *utils.StringPool, count int) []*models.Commit {

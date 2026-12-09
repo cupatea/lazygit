@@ -40,6 +40,9 @@ type CmdObj struct {
 
 	// see RecoverFromLockErrorWith()
 	lockErrorRecovery func() *CmdObj
+
+	// see TerminateWhenClosed()
+	terminate <-chan struct{}
 }
 
 type CredentialStrategy int
@@ -223,6 +226,23 @@ func (self *CmdObj) RecoverFromLockErrorWith(recovery func() *CmdObj) *CmdObj {
 
 func (self *CmdObj) GetLockErrorRecovery() func() *CmdObj {
 	return self.lockErrorRecovery
+}
+
+// TerminateWhenClosed makes RunAndProcessLines ask the command to terminate
+// when the channel gets closed. Returning true from the callback stops the
+// command after it has output a line; this also stops a command that hasn't
+// output anything yet, such as a git log that has to go through the whole
+// history before it can output the first commit. On Windows, the command
+// still runs until it outputs a line. The other ways of running the command
+// don't look at the channel.
+func (self *CmdObj) TerminateWhenClosed(terminate <-chan struct{}) *CmdObj {
+	self.terminate = terminate
+
+	return self
+}
+
+func (self *CmdObj) GetTerminateChannel() <-chan struct{} {
+	return self.terminate
 }
 
 // runs the command and returns an error if any

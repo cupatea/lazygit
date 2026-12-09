@@ -6,6 +6,7 @@ import (
 	"github.com/jesseduffield/lazygit/pkg/integration/components"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/am"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/bisect"
+	"github.com/jesseduffield/lazygit/pkg/integration/tests/blame_from_command_line"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/branch"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/cherry_pick"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/commit"
@@ -19,6 +20,7 @@ import (
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/filter_by_author"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/filter_by_path"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/interactive_rebase"
+	"github.com/jesseduffield/lazygit/pkg/integration/tests/jump_history"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/main_view"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/misc"
 	"github.com/jesseduffield/lazygit/pkg/integration/tests/patch_building"
@@ -60,6 +62,23 @@ var tests = []*components.IntegrationTest{
 	bisect.StartFromSubCommitsAndReflog,
 	bisect.StartFromTagsAndRemoteBranches,
 	bisect.StartInCommitsPanel,
+	blame_from_command_line.BlameAddedLine,
+	blame_from_command_line.BlameLine,
+	blame_from_command_line.BlameLineOfCommitFarDown,
+	blame_from_command_line.BlameLineOfFileWithoutChanges,
+	blame_from_command_line.BlameLinePastTheEnd,
+	blame_from_command_line.BlameModifiedLine,
+	blame_from_command_line.Request,
+	blame_from_command_line.RequestForFileInBareRepo,
+	blame_from_command_line.RequestForFileInNestedSubmodule,
+	blame_from_command_line.RequestForFileInOtherRepo,
+	blame_from_command_line.RequestForFileInParentRepo,
+	blame_from_command_line.RequestForFileInSubmodule,
+	blame_from_command_line.RequestInDotfileRepo,
+	blame_from_command_line.RequestRejectedWhileInputIsBlocked,
+	blame_from_command_line.RequestRejectedWhilePopupIsOpen,
+	blame_from_command_line.RequestResetsModes,
+	blame_from_command_line.RequestSwitchesToConfiguredScreenMode,
 	branch.CheckoutAutostash,
 	branch.CheckoutByName,
 	branch.CheckoutPreviousBranch,
@@ -72,6 +91,7 @@ var tests = []*components.IntegrationTest{
 	branch.DeleteWhileFiltering,
 	branch.DetachedHead,
 	branch.DetachedHeadHashAndSubject,
+	branch.LoadSubCommitsInBackground,
 	branch.MergeFastForward,
 	branch.MergeIntoDetachedHead,
 	branch.MergeNonFastForward,
@@ -111,6 +131,8 @@ var tests = []*components.IntegrationTest{
 	branch.ShowDivergenceFromBaseBranch,
 	branch.ShowDivergenceFromUpstream,
 	branch.ShowDivergenceFromUpstreamNoDivergence,
+	branch.ShowDivergenceFromUpstreamWithManyLocalCommits,
+	branch.ShowSubCommitsOfBranchSharingCommitsWithHead,
 	branch.SortLocalBranches,
 	branch.SortLocalBranchesInStackOrder,
 	branch.SortRemoteBranches,
@@ -189,6 +211,8 @@ var tests = []*components.IntegrationTest{
 	commit.HistoryComplex,
 	commit.KeepClickedCommitSelectedAfterFocusIn,
 	commit.KeepSelectedCommitAfterExternalCommit,
+	commit.KeepSelectionWhenLoadingCommitsAfresh,
+	commit.LoadCommitsInBackground,
 	commit.NewBranch,
 	commit.PasteCommitMessage,
 	commit.PasteCommitMessageOverExisting,
@@ -205,7 +229,9 @@ var tests = []*components.IntegrationTest{
 	commit.RevertWithConflictMultipleCommits,
 	commit.RevertWithConflictSingleCommit,
 	commit.Reword,
+	commit.ScrollCommitsWithTheWheel,
 	commit.Search,
+	commit.SearchCommitsWhileLoadingMore,
 	commit.SearchKeepsTheCurrentMatchOnRefresh,
 	commit.SearchKeepsTheSecondMatchOnALineOnRefresh,
 	commit.SearchScrollsToAMatchOffTheEdge,
@@ -365,9 +391,14 @@ var tests = []*components.IntegrationTest{
 	filter_by_author.TypeAuthor,
 	filter_by_path.ClearFilterWhileRefreshing,
 	filter_by_path.CliArg,
+	filter_by_path.CliArgForDeletedFile,
+	filter_by_path.CliArgForFileInSubmodule,
 	filter_by_path.CliArgInSubdir,
 	filter_by_path.DropCommitInFilteringMode,
 	filter_by_path.KeepSameCommitSelectedOnExit,
+	filter_by_path.Request,
+	filter_by_path.RequestForFileInSubmodule,
+	filter_by_path.RequestResetsModes,
 	filter_by_path.RewordCommitInFilteringMode,
 	filter_by_path.SelectFile,
 	filter_by_path.SelectFilteredFileByAbsolutePathInLinkedWorktree,
@@ -444,6 +475,13 @@ var tests = []*components.IntegrationTest{
 	interactive_rebase.SwapInRebaseWithConflictAndEdit,
 	interactive_rebase.SwapWithConflict,
 	interactive_rebase.ViewFilesOfTodoEntries,
+	jump_history.JumpBackAfterJumpingFromAnotherCommit,
+	jump_history.JumpBackAndForward,
+	jump_history.JumpBackToARangeAndFromCommitFiles,
+	jump_history.JumpBackToARewrittenCommit,
+	jump_history.JumpBackToTheFilesPanel,
+	jump_history.JumpForwardFromTheFilesPanel,
+	jump_history.JumpHistoryOfSubCommits,
 	main_view.AdvanceAfterStagingShiftsLineNumbers,
 	main_view.ApplyCustomPatch,
 	main_view.ApplyCustomPatchInReverse,
@@ -549,6 +587,7 @@ var tests = []*components.IntegrationTest{
 	main_view.PatchMarksShowWheneverTheirDiffIsOnScreen,
 	main_view.RangeSelectDiffLines,
 	main_view.RawFallbackUnderAnExternalDiff,
+	main_view.RefreshUpdatesTheDiffBehindAPopup,
 	main_view.RemoveContentChangeFromRenamedFile,
 	main_view.RemoveLinesFromTheCustomPatch,
 	main_view.RemovePartOfAddedFileFromCommit,
@@ -587,6 +626,15 @@ var tests = []*components.IntegrationTest{
 	main_view.SelectionOverTheCustomPatch,
 	main_view.ShowAllOfAHunkWhenNavigatingToIt,
 	main_view.ShowAnotherLongDiffAfterScrollingFarDown,
+	main_view.ShowOriginOfLine,
+	main_view.ShowOriginOfLineInCommitFiles,
+	main_view.ShowOriginOfLineInFilesPanel,
+	main_view.ShowOriginOfLineInRenamedFile,
+	main_view.ShowOriginOfLineInSubCommits,
+	main_view.ShowOriginOfLineNotInTheList,
+	main_view.ShowOriginOfLineOnlyWhereItApplies,
+	main_view.ShowOriginOfLineThatIsStillLoading,
+	main_view.ShowOriginOfLineUnderUnsupportedDiffRenderer,
 	main_view.ShowTheTabSwitchedToLast,
 	main_view.StageDeletedFile,
 	main_view.StageDiffLines,

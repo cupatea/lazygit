@@ -20,27 +20,6 @@ import (
 	"github.com/stefanhaller/git-todo-parser/todo"
 )
 
-// If the selection gets this close to the end of the commits that we loaded,
-// we load all the rest
-const loadAllCommitsMargin = 100
-
-type canLoadAllCommits interface {
-	GetSelectedLineIdx() int
-	GetLimitCommits() bool
-	SetLimitCommits(value bool)
-	GetLoadedCommitLimit() int
-}
-
-// If we loaded only the first commits of a list, and the selection gets close to
-// the end of them, load all of them.
-func loadAllCommitsIfSelectionIsNearEnd(c *ControllerCommon, context canLoadAllCommits, scope types.RefreshableView) {
-	limit := context.GetLoadedCommitLimit()
-	if context.GetLimitCommits() && limit > 0 && context.GetSelectedLineIdx() > limit-loadAllCommitsMargin {
-		context.SetLimitCommits(false)
-		c.Refresh(types.RefreshOptions{Scope: []types.RefreshableView{scope}})
-	}
-}
-
 // How long a commit move may take before the drop indicator switches to a
 // "moving commits here" spinner; quick moves stay free of flicker.
 const commitDragMovingIndicatorDelay = 200 * time.Millisecond
@@ -437,7 +416,7 @@ func commitDragIdentityForCommit(commit *models.Commit) commitDragIdentity {
 		hash:       commit.Hash(),
 		name:       commit.Name,
 		action:     commit.Action,
-		actionFlag: commit.ActionFlag,
+		actionFlag: commit.ActionFlag(),
 	}
 }
 
@@ -770,7 +749,9 @@ func (self *LocalCommitsController) GetOnRenderToMain() func() {
 		self.c.Helpers().Diff.WithDiffModeCheck(func() {
 			var task types.UpdateTask
 			commit := self.context().GetSelected()
-			if commit == nil {
+			if message, waits := self.c.Helpers().CommitJump.WaitingMessage(self.context()); waits {
+				task = types.NewRenderStringTask(message)
+			} else if commit == nil {
 				task = types.NewRenderStringTask(self.c.Tr.NoCommitsThisBranch)
 			} else if commit.Action == todo.UpdateRef {
 				task = types.NewRenderStringTask(
@@ -782,10 +763,10 @@ func (self *LocalCommitsController) GetOnRenderToMain() func() {
 			} else if commit.Action == todo.Exec {
 				task = types.NewRenderStringTask(
 					self.c.Tr.ExecCommandHere + "\n\n" + commit.Name)
-			} else if commit.PatchFile != "" {
+			} else if commit.PatchFile() != "" {
 				// We have no commit for a patch that "git am" hasn't applied
 				// yet, so we show the patch itself
-				patch, err := os.ReadFile(commit.PatchFile)
+				patch, err := os.ReadFile(commit.PatchFile())
 				if err != nil {
 					self.c.Log.Error(err)
 				}
@@ -1888,12 +1869,6 @@ func (self *LocalCommitsController) createTag(commit *models.Commit) error {
 }
 
 func (self *LocalCommitsController) openSearch() error {
-	// we usually lazyload these commits but now that we're searching we need to load them now
-	if self.context().GetLimitCommits() {
-		self.context().SetLimitCommits(false)
-		self.c.Refresh(types.RefreshOptions{Scope: []types.RefreshableView{types.COMMITS}})
-	}
-
 	self.c.Helpers().Search.OpenSearchPrompt(self.context())
 	return nil
 }
@@ -1906,10 +1881,6 @@ func (self *LocalCommitsController) handleOpenLogMenu() error {
 				Label: self.c.Tr.ToggleShowGitGraphAll,
 				OnPress: func() error {
 					self.context().SetShowWholeGitGraph(!self.context().GetShowWholeGitGraph())
-
-					if self.context().GetShowWholeGitGraph() {
-						self.context().SetLimitCommits(false)
-					}
 
 					return self.c.WithWaitingStatus(self.c.Tr.LoadingCommits, func(gocui.Task) error {
 						self.c.Refresh(
@@ -2004,12 +1975,6 @@ func (self *LocalCommitsController) handleOpenLogMenu() error {
 			},
 		},
 	})
-}
-
-func (self *LocalCommitsController) GetOnFocus() func(types.OnFocusOpts) {
-	return func(types.OnFocusOpts) {
-		loadAllCommitsIfSelectionIsNearEnd(self.c, self.context(), types.COMMITS)
-	}
 }
 
 func (self *LocalCommitsController) context() *context.LocalCommitsContext {

@@ -345,6 +345,30 @@ type TranslationSet struct {
 	OpenPullRequestInBrowser              string
 	OpenPullRequestAtSelectedLine         string
 	OpenPullRequestAtSelectedLineTooltip  string
+	ShowOriginOfLine                      string
+	ShowOriginOfLineTooltip               string
+	FindingOriginOfLineStatus             string
+	LineAddedInThisDiff                   string
+	SelectDeletedOrContextLine            string
+	NotAvailableForThisDiff               string
+	LineNotCommittedYet                   string
+	LineOriginNotInList                   string
+	WaitingForCommitToLoad                string
+	WaitingForCommitWithSubjectToLoad     string
+	JumpBack                              string
+	JumpBackTooltip                       string
+	JumpForward                           string
+	JumpForwardTooltip                    string
+	NoJumpToGoBackTo                      string
+	NoJumpToGoForwardTo                   string
+	JumpHistoryCommitNotInList            string
+	FileNotInRepository                   string
+	FileNotInAnyRepository                string
+	CantListenForRequests                 string
+	CantHandleRequestWhilePopupIsOpen     string
+	CantHandleRequestWhileBusy            string
+	CantHandleRequestWhileSubprocessRuns  string
+	UnknownRequest                        string
 	NoPullRequestForBranch                string
 	NoBranchOnRemote                      string
 	Fetch                                 string
@@ -1615,6 +1639,30 @@ func EnglishTranslationSet() *TranslationSet {
 		OpenPullRequestInBrowser:             `Open pull request in browser`,
 		OpenPullRequestAtSelectedLine:        `Open pull request at selected line`,
 		OpenPullRequestAtSelectedLineTooltip: "Open the branch's pull request in your browser, at the line the selection is on, so that you can comment on it there. Only pull requests on GitHub are found.",
+		ShowOriginOfLine:                     `Show origin of line`,
+		ShowOriginOfLineTooltip:              "Select the commit that last changed the selected line, and select the line in the diff of that commit. This works for deleted lines and context lines. If several lines are selected, it uses the first of them.",
+		FindingOriginOfLineStatus:            "Finding origin of line",
+		LineAddedInThisDiff:                  "This line was added in the diff shown here",
+		SelectDeletedOrContextLine:           "Select a deleted line or a context line",
+		NotAvailableForThisDiff:              "Not available for this diff",
+		LineNotCommittedYet:                  "This line hasn't been committed yet",
+		LineOriginNotInList:                  "The commit that last changed this line ({{.commit}}) is not in the list of commits",
+		WaitingForCommitToLoad:               "Waiting for commit {{.commit}} to load...",
+		WaitingForCommitWithSubjectToLoad:    `Waiting for commit {{.commit}} "{{.subject}}" to load...`,
+		JumpBack:                             `Jump back`,
+		JumpBackTooltip:                      "Go back to where you showed the origin of a line from, selecting its commit and its line again. Each list of commits remembers its own jumps.",
+		JumpForward:                          `Jump forward`,
+		JumpForwardTooltip:                   "Go forward again to the origin of a line that you jumped back from, selecting its commit and its line again.",
+		NoJumpToGoBackTo:                     "There is no jump to go back from",
+		NoJumpToGoForwardTo:                  "There is no jump to go forward to",
+		JumpHistoryCommitNotInList:           "Commit {{.commit}} is not in the list of commits any more",
+		FileNotInRepository:                  "{{.path}} is not in this repository",
+		FileNotInAnyRepository:               "{{.path}} is not in a git repository",
+		CantListenForRequests:                "Can't listen for requests at {{.path}}: {{.error}}",
+		CantHandleRequestWhilePopupIsOpen:    "Can't do this while a popup is open in lazygit",
+		CantHandleRequestWhileBusy:           "Can't do this while an operation is in progress in lazygit",
+		CantHandleRequestWhileSubprocessRuns: "Can't do this while lazygit runs another program in its terminal",
+		UnknownRequest:                       "Unknown request; the lazygit that got it may be older than the one that sent it",
 		NoPullRequestForBranch:               `No pull request found for this branch`,
 		NoBranchOnRemote:                     `This branch doesn't exist on remote. You need to push it to remote first.`,
 		Fetch:                                `Fetch`,

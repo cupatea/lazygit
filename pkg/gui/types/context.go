@@ -146,6 +146,16 @@ type IFilterableContext interface {
 	IsFilterableContext()
 }
 
+// A searchable context whose model can grow at the end, and that can search
+// just the part that was added
+type IAppendableSearchableContext interface {
+	ISearchableContext
+
+	// ModelSearchResultsFrom is ModelSearchResults for the model items from
+	// index start on
+	ModelSearchResultsFrom(start int, searchStr string, caseSensitive bool) []gocui.SearchPosition
+}
+
 type ISearchableContext interface {
 	Context
 	ISearchHistoryContext
@@ -338,6 +348,9 @@ type IListContext interface {
 	IsListContext() // used for type switch
 	RangeSelectEnabled() bool
 	RenderOnlyVisibleLines() bool
+	// RenderAfterLayout renders the context after the next layout, once,
+	// however often it is called before then
+	RenderAfterLayout()
 	SetNeedRerenderVisibleLines()
 
 	IndexForGotoBottom() int

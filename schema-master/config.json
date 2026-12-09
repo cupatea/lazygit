@@ -2556,6 +2556,20 @@
             }
           ],
           "default": "E"
+        },
+        "showOriginOfLine": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "\u003center\u003e"
         }
       },
       "additionalProperties": false,
@@ -3167,6 +3181,40 @@
             }
           ],
           "default": "\u003cctrl+g\u003e"
+        },
+        "jumpBack": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": [
+            "\u003calt+left\u003e",
+            "\u003calt+b\u003e"
+          ]
+        },
+        "jumpForward": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": [
+            "\u003calt+right\u003e",
+            "\u003calt+f\u003e"
+          ]
         },
         "nextMatch": {
           "oneOf": [

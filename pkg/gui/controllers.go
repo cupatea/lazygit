@@ -18,6 +18,12 @@ func (gui *Gui) Helpers() *helpers.Helpers {
 // in the keybinding menu: the earlier that the controller is attached to a context,
 // the lower in the list the keybindings will appear.
 func (gui *Gui) resetHelpersAndControllers() {
+	if gui.helpers != nil {
+		// The commits that a jump waits for in the repo that we leave won't
+		// arrive any more
+		gui.helpers.CommitJump.EndWaitingJump()
+	}
+
 	for _, context := range gui.Contexts().Flatten() {
 		context.ClearAllAttachedControllerFunctions()
 	}
@@ -88,6 +94,10 @@ func (gui *Gui) resetHelpersAndControllers() {
 		func() *status.StatusManager { return gui.statusManager },
 		modeHelper,
 	)
+	commitJumpHelper := helpers.NewCommitJumpHelper(helperCommon, refreshHelper, diffLineHelper, appStatusHelper)
+	lineOriginHelper := helpers.NewLineOriginHelper(helperCommon, commitJumpHelper)
+	requestsHelper := helpers.NewRequestsHelper(
+		helperCommon, lineOriginHelper, reposHelper, diffHelper, modeHelper, windowHelper)
 
 	gui.helpers = &helpers.Helpers{
 		Refs:            refsHelper,
@@ -111,6 +121,9 @@ func (gui *Gui) resetHelpersAndControllers() {
 		Snake:           helpers.NewSnakeHelper(helperCommon),
 		Diff:            diffHelper,
 		DiffLine:        diffLineHelper,
+		CommitJump:      commitJumpHelper,
+		LineOrigin:      lineOriginHelper,
+		Requests:        requestsHelper,
 		Repos:           reposHelper,
 		RecordDirectory: recordDirectoryHelper,
 		Update:          helpers.NewUpdateHelper(helperCommon, gui.Updater, gui.waitForIntro.Wait),
@@ -270,6 +283,15 @@ func (gui *Gui) resetHelpersAndControllers() {
 	} {
 		controllers.AttachControllers(context, controllers.NewBasicCommitsController(common, context))
 	}
+
+	for _, context := range []types.Context{
+		gui.State.Contexts.LocalCommits,
+		gui.State.Contexts.SubCommits,
+	} {
+		controllers.AttachControllers(context, controllers.NewJumpHistoryController(common, context, context))
+	}
+	controllers.AttachControllers(gui.State.Contexts.Files,
+		controllers.NewJumpHistoryController(common, gui.State.Contexts.Files, gui.State.Contexts.LocalCommits))
 
 	controllers.AttachControllers(gui.State.Contexts.ReflogCommits,
 		reflogCommitsController,
