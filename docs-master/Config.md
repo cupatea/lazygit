@@ -69,6 +69,15 @@ gui:
   # requiring you to hold the option key when on macOS.
   mouseEvents: true
 
+  # If true, keybindings go by where keys are rather than by what they type, so
+  # that they work the same in any keyboard layout: a key runs the keybinding of
+  # what it types on a US keyboard. For example, on a Ukrainian layout, the key
+  # that types "й" runs the keybinding of "q", and the one that types "." that of
+  # "/". Keys still type their own characters into text fields.
+  # This needs a terminal that supports the kitty keyboard protocol, such as
+  # Ghostty or kitty. Restart lazygit after changing it.
+  keybindingsByKeyPosition: false
+
   # If true, do not show a warning when amending a commit.
   skipAmendWarning: false
 

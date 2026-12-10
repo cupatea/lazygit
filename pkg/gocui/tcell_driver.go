@@ -6,6 +6,8 @@ package gocui
 
 import (
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/stefanhaller/tcell/v3"
 	"github.com/stefanhaller/tcell/v3/vt"
@@ -55,7 +57,7 @@ var runeReplacements = map[rune]string{
 }
 
 // tcellInit initializes tcell screen for use.
-func (g *Gui) tcellInit(runeReplacements map[rune]string) error {
+func (g *Gui) tcellInit(runeReplacements map[rune]string, physicalKeys bool) error {
 	tcell.SetEncodingFallback(tcell.EncodingFallbackASCII)
 
 	tty, e := tcell.NewDevTty()
@@ -64,7 +66,7 @@ func (g *Gui) tcellInit(runeReplacements map[rune]string) error {
 	}
 	colorSchemeTty := newColorSchemeTty(tty)
 
-	s, e := tcell.NewTerminfoScreenFromTty(colorSchemeTty)
+	s, e := tcell.NewTerminfoScreenFromTty(colorSchemeTty, tcell.OptPhysicalKeys(physicalKeys))
 	if e != nil {
 		return e
 	}
@@ -189,6 +191,12 @@ type GocuiEvent struct {
 	// event. The modifier of a wheel event's Key is ModNone, whatever modifiers are
 	// held.
 	WheelMod Modifier
+
+	// PhysicalKey is what the pressed key types on a US keyboard, e.g. "q" for
+	// the key that types "й" on a Ukrainian layout. It is only set for key
+	// events, when the terminal reports the physical key and it types something
+	// else than Key does (see NewGuiOpts.KeybindingsByKeyPosition).
+	PhysicalKey Key
 
 	// task tracks the processing of this event for idle detection. Events
 	// replayed by integration tests carry a task from the moment they are
@@ -361,20 +369,7 @@ func gocuiEventFromTcellEvent(tev tcell.Event) GocuiEvent {
 		w, h := tev.Size()
 		return GocuiEvent{Type: eventResize, Width: w, Height: h}
 	case *tcell.EventKey:
-		k := tev.Key()
-		ch := ""
-		if k == tcell.KeyRune {
-			ch = tev.Str()
-		} else if k >= tcell.KeyCtrlA && k <= tcell.KeyCtrlZ {
-			ch = string(rune('a' + (k - tcell.KeyCtrlA)))
-			k = tcell.KeyRune
-		}
-		mod := tev.Modifiers()
-
-		return GocuiEvent{
-			Type: eventKey,
-			Key:  NewKey(KeyName(k), ch, Modifier(mod)),
-		}
+		return gocuiEventFromTcellKeyEvent(tev)
 	case *tcell.EventMouse:
 		x, y := tev.Position()
 		button := tev.Buttons()
@@ -499,4 +494,61 @@ func gocuiEventFromTcellEvent(tev tcell.Event) GocuiEvent {
 	default:
 		return GocuiEvent{Type: eventNone}
 	}
+}
+
+func gocuiEventFromTcellKeyEvent(tev *tcell.EventKey) GocuiEvent {
+	k := tev.Key()
+	ch := ""
+	mod := tev.Modifiers()
+	if k == tcell.KeyRune {
+		ch = tev.Str()
+		// With physical keys, tcell keeps the shift of a character typed with
+		// it, but the character says that already: shift+a types "A".
+		if mod == tcell.ModShift && ch != "" {
+			mod = tcell.ModNone
+		}
+	} else if k >= tcell.KeyCtrlA && k <= tcell.KeyCtrlZ {
+		ch = string(rune('a' + (k - tcell.KeyCtrlA)))
+		k = tcell.KeyRune
+	}
+
+	key := NewKey(KeyName(k), ch, Modifier(mod))
+	physicalKey := physicalKey(tev)
+	if physicalKey.Equals(key) {
+		physicalKey = Key{}
+	}
+
+	return GocuiEvent{
+		Type:        eventKey,
+		Key:         key,
+		PhysicalKey: physicalKey,
+	}
+}
+
+// physicalKey returns what the key of tev types on a US keyboard, with the same
+// modifiers, if tcell reports the physical key and it is one that types a
+// character.
+func physicalKey(tev *tcell.EventKey) Key {
+	physical := tev.Physical()
+	if tev.Key() != tcell.KeyRune || physical < '!' || physical > '~' {
+		return Key{}
+	}
+
+	r, mod := rune(physical), tev.Modifiers()
+	if mod != tcell.ModNone && mod != tcell.ModShift {
+		// Like ctrl+a or alt+shift+a, which keep their letters lowercase.
+		return NewKeyStrMod(string(r), Modifier(mod))
+	}
+
+	shifted := mod == tcell.ModShift
+	// Caps lock changes the case of letters too, and tcell doesn't report it,
+	// but the letter that was typed shows it.
+	if typed, size := utf8.DecodeRuneInString(tev.Str()); 'a' <= r && r <= 'z' &&
+		size == len(tev.Str()) && unicode.IsLetter(typed) {
+		shifted = unicode.IsUpper(typed)
+	}
+	if shifted {
+		r = vt.BaseKey(r).Shifted()
+	}
+	return NewKeyRune(r)
 }

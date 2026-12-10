@@ -612,6 +612,7 @@ func (gui *Gui) checkForChangedConfigsThatDontAutoReload(oldConfig *config.UserC
 		"Refresher.ExternalChangeCheckInterval",
 		"Update.Method",
 		"Update.Days",
+		"Gui.KeybindingsByKeyPosition",
 	}
 
 	changedConfigs := []string{}
@@ -955,13 +956,14 @@ func (gui *Gui) initGocui(headless bool, test integrationTypes.IntegrationTest) 
 	}
 
 	g, err := gocui.NewGui(gocui.NewGuiOpts{
-		OutputMode:       gocui.OutputTrue,
-		SupportOverlaps:  OverlappingEdges,
-		PlayRecording:    playRecording,
-		Headless:         headless,
-		RuneReplacements: RuneReplacements,
-		Width:            width,
-		Height:           height,
+		OutputMode:               gocui.OutputTrue,
+		SupportOverlaps:          OverlappingEdges,
+		PlayRecording:            playRecording,
+		Headless:                 headless,
+		RuneReplacements:         RuneReplacements,
+		Width:                    width,
+		Height:                   height,
+		KeybindingsByKeyPosition: gui.UserConfig().Gui.KeybindingsByKeyPosition,
 	})
 	if err != nil {
 		return nil, err

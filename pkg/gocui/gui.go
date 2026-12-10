@@ -297,6 +297,13 @@ type NewGuiOpts struct {
 	Height int
 
 	RuneReplacements map[rune]string
+
+	// KeybindingsByKeyPosition makes keys run the keybinding of what they type
+	// on a US keyboard, rather than of what they type in the user's keyboard
+	// layout, except when they type a character into a field. This needs the
+	// terminal to report physical keys, which only terminals that support the
+	// kitty keyboard protocol do.
+	KeybindingsByKeyPosition bool
 }
 
 // NewGui returns a new Gui object with a given output mode.
@@ -307,7 +314,7 @@ func NewGui(opts NewGuiOpts) (*Gui, error) {
 	if opts.Headless {
 		err = g.tcellInitSimulation(opts.Width, opts.Height)
 	} else {
-		err = g.tcellInit(runeReplacements)
+		err = g.tcellInit(runeReplacements, opts.KeybindingsByKeyPosition)
 	}
 	if err != nil {
 		return nil, err
@@ -2194,26 +2201,39 @@ func IsMouseScrollKey(keyName KeyName) bool {
 }
 
 // execKeybindings executes the keybinding handlers that match the passed view
-// and event.
+// and event. A key whose physical key the terminal reported runs the
+// keybinding of that first, so that keybindings go by where keys are, whatever
+// the keyboard layout (see NewGuiOpts.KeybindingsByKeyPosition).
 func (g *Gui) execKeybindings(v *View, ev *GocuiEvent) error {
+	if g.goesByPhysicalKey(ev) {
+		if handled, err := g.execKeybindingsForKey(v, ev.PhysicalKey); handled {
+			return err
+		}
+	}
+	_, err := g.execKeybindingsForKey(v, ev.Key)
+	return err
+}
+
+// goesByPhysicalKey reports whether ev runs the keybinding of its physical key
+// first. A character typed into a field is the user's to type.
+func (g *Gui) goesByPhysicalKey(ev *GocuiEvent) bool {
+	if !ev.PhysicalKey.IsSet() {
+		return false
+	}
+	field := g.currentView
+	return field == nil || !field.Editable || !ev.Key.IsPrintable()
+}
+
+// execKeybindingsForKey executes the keybinding handlers that match the passed
+// view and key, and reports whether one of them, or the editor of the current
+// view, handled the key.
+func (g *Gui) execKeybindingsForKey(v *View, key Key) (bool, error) {
 	var globalKb *keybinding
 	var matchingParentViewKb *keybinding
 
 	// if we're searching, and we've hit n/N/Esc, we ignore the default keybinding
-	if v != nil && v.IsSearching() {
-		if lo.SomeBy(g.NextSearchMatchKeys, func(k Key) bool { return ev.Key.Equals(k) }) {
-			return v.gotoNextMatch()
-		} else if lo.SomeBy(g.PrevSearchMatchKeys, func(k Key) bool { return ev.Key.Equals(k) }) {
-			return v.gotoPreviousMatch()
-		} else if lo.SomeBy(g.SearchEscapeKeys, func(k Key) bool { return ev.Key.Equals(k) }) {
-			v.searcher.clearSearch()
-			if g.OnSearchEscape != nil {
-				if err := g.OnSearchEscape(); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
+	if handler := g.searchKeyHandler(v, key); handler != nil {
+		return true, handler()
 	}
 
 	var err error
@@ -2222,13 +2242,13 @@ func (g *Gui) execKeybindings(v *View, ev *GocuiEvent) error {
 		if kb.handler == nil {
 			continue
 		}
-		if !kb.matchKeypress(ev.Key) {
+		if !kb.matchKeypress(key) {
 			continue
 		}
 		if g.matchView(v, kb) {
 			err = g.execKeybinding(v, kb)
 			if !errors.Is(err, ErrKeybindingNotHandled) {
-				return err
+				return true, err
 			}
 
 			matchingParentViewKb = nil
@@ -2244,21 +2264,48 @@ func (g *Gui) execKeybindings(v *View, ev *GocuiEvent) error {
 	if matchingParentViewKb != nil {
 		err = g.execKeybinding(v.ParentView, matchingParentViewKb)
 		if !errors.Is(err, ErrKeybindingNotHandled) {
-			return err
+			return true, err
 		}
 	}
 
 	if g.currentView != nil && g.currentView.Editable && g.currentView.Editor != nil {
-		matched := g.currentView.Editor.Edit(g.currentView, ev.Key)
+		matched := g.currentView.Editor.Edit(g.currentView, key)
 		if matched {
-			return nil
+			return true, nil
 		}
 	}
 
 	if globalKb != nil {
 		err = g.execKeybinding(v, globalKb)
+		return !errors.Is(err, ErrKeybindingNotHandled), err
 	}
-	return err
+	return false, err
+}
+
+// searchKeyHandler returns what to do when key is pressed while searching in v,
+// if it is one of the keys that go to the next or previous match or end the
+// search.
+func (g *Gui) searchKeyHandler(v *View, key Key) func() error {
+	if v == nil || !v.IsSearching() {
+		return nil
+	}
+
+	switch {
+	case lo.SomeBy(g.NextSearchMatchKeys, key.Equals):
+		return v.gotoNextMatch
+	case lo.SomeBy(g.PrevSearchMatchKeys, key.Equals):
+		return v.gotoPreviousMatch
+	case lo.SomeBy(g.SearchEscapeKeys, key.Equals):
+		return func() error {
+			v.searcher.clearSearch()
+			if g.OnSearchEscape != nil {
+				return g.OnSearchEscape()
+			}
+			return nil
+		}
+	default:
+		return nil
+	}
 }
 
 // execKeybinding executes a given keybinding
