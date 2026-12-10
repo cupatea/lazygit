@@ -133,6 +133,7 @@ type inputParser struct {
 	nested           *inputParser  // for buggy win32-input-mode implementations
 	surrogate        rune          // high surrogate pair seen (for Win32 input mode)
 	advanced         bool          // use advanced key reporting semantics
+	physical         bool          // report physical keys of the kitty protocol (OptPhysicalKeys)
 	legacy           bool          // keyboard protocol has ambiguous ESC prefixes
 	controlStringMax int           // maximum inbound OSC/XDA payload size; 0 means unlimited
 	discardString    bool          // drop the rest of an over-limit OSC/XDA sequence
@@ -250,6 +251,51 @@ func (ip *inputParser) postKey(k Key, str string, mod ModMask) {
 func (ip *inputParser) postKeyEx(k Key, str string, mod ModMask, pressed bool, physical Key, repeat int) {
 	ip.post(ip.newKey(k, str, mod, pressed, physical, repeat))
 }
+
+// postPhysicalKey posts a kitty key event in the usual form, but with its
+// physical key (see OptPhysicalKeys). The key code is the physical key unless
+// the terminal sent a base layout key, because it sends that only if it
+// differs. Without the release events of advanced keys, the presses of
+// modifier keys on their own mean nothing, and nor do other functional keys
+// that we don't know, which would come through as private use characters.
+func (ip *inputParser) postPhysicalKey(code int, key Key, chr rune, text string, mod ModMask, physical Key) {
+	switch key {
+	case KeyShift, KeyCtrl, KeyAlt, KeyMeta, KeyHyper, KeyCapsLock, KeyNumLock, KeyScrollLock:
+		return
+	}
+	if key == KeyRune && text == "" && code >= kittyFunctionalKeysStart && code <= kittyFunctionalKeysEnd {
+		return
+	}
+	// Modifiers other than shift keep a key from typing text, unless they
+	// took part in composing it, as the option key on macOS does: then the
+	// key is just the text, as without OptPhysicalKeys.
+	if text != "" && mod&^ModShift != ModNone {
+		ip.post(newEventKey(KeyRune, text, ModNone, true, 0, 1, false))
+		return
+	}
+
+	if physical == 0 {
+		physical = key
+		if key == KeyRune {
+			physical, _ = keyFromRune(chr)
+		}
+	}
+	switch {
+	case text != "":
+		ip.post(newEventKey(KeyRune, text, mod, true, physical, 1, false))
+	case key != KeyRune:
+		ip.post(newEventKey(key, "", mod, true, physical, 1, false))
+	case chr != 0:
+		ip.post(newEventKey(KeyRune, string(chr), mod, true, physical, 1, false))
+	}
+}
+
+// The kitty keyboard protocol uses this part of the Unicode private use area
+// for functional keys, such as the keys of the keypad and modifier keys.
+const (
+	kittyFunctionalKeysStart = 57344
+	kittyFunctionalKeysEnd   = 63743
+)
 
 func (ip *inputParser) postControlKey(r rune, mod ModMask) {
 	if r == 0 {
@@ -1515,9 +1561,14 @@ func (ip *inputParser) handleCsi(mode rune, params []byte, intermediate []byte) 
 			if mod1 := kittyModifierKey(P0); mod1 != ModNone {
 				mod |= mod1
 			}
+			text := kittyKeyText(pstr)
+			if ip.physical && !ip.advanced {
+				ip.postPhysicalKey(P0, key, chr, text, mod, physical)
+				return
+			}
 			// kitty mode 16: text is the layout-correct output, sent with its
 			// modifiers - keep both. No text falls through to the base key.
-			if text := kittyKeyText(pstr); text != "" {
+			if text != "" {
 				ip.postKeyEx(KeyRune, text, mod, pressed, physical, repeat)
 				return
 			}

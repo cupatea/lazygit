@@ -105,6 +105,19 @@ func (o OptAdvancedKeys) apply(t *tScreen) {
 	t.advancedKeys = bool(o)
 }
 
+// OptPhysicalKeys makes terminals that support the kitty keyboard protocol
+// report which physical key was pressed, without the other changes of
+// OptAdvancedKeys: there are no release events, and keys are reported as
+// usual, except that EventKey.Physical tells the key on a US-style keyboard
+// layout, and a character typed with shift keeps ModShift, so that the
+// physical key and the modifiers together tell which keys were pressed.
+// Presses of modifier keys on their own are not reported.
+type OptPhysicalKeys bool
+
+func (o OptPhysicalKeys) apply(t *tScreen) {
+	t.physicalKeys = bool(o)
+}
+
 // OptKeyboardProtocol forces the keyboard reporting protocol instead of using
 // startup negotiation. The zero value forces legacy keyboard reporting.
 type OptKeyboardProtocol KeyProtocol
@@ -204,6 +217,7 @@ const (
 	queryKittyKbd     = "\x1b[?u"                     // Query for Kitty keyboard support
 	enableKittyKbd    = "\x1b[=1u"                    // Technically this pushes
 	enableKittyKbdAdv = "\x1b[=31u"                   // disambiguation, events, alternate keys, all keys, text
+	enableKittyKbdPhy = "\x1b[=29u"                   // disambiguation, alternate keys, all keys, text
 	disableKittyKbd   = "\x1b[=0u"                    // Technically this means pop previous mode
 	queryXTermKbd     = "\x1b[?4m"                    // Query for XTerm modify other keys support
 	enableXTermKbd    = "\x1b[>4;2m"                  // Enable modify other keys protocol
@@ -315,6 +329,7 @@ type tScreen struct {
 	negotiate          bool
 	mouseDisabled      bool
 	advancedKeys       bool
+	physicalKeys       bool
 	controlStringLimit int
 	escapeTimeout      time.Duration
 	input              *inputParser
@@ -501,6 +516,7 @@ func (t *tScreen) Init() error {
 	t.eventQ = make(chan Event, 128)
 	t.input = newInputParser(t.filterEvents())
 	t.input.advanced = t.advancedKeys
+	t.input.physical = t.physicalKeys
 	t.input.controlStringMax = t.controlStringLimit
 	t.input.SetEscapeTimeout(t.escapeTimeout)
 
@@ -1841,9 +1857,12 @@ func (t *tScreen) engageLocked() error {
 	if t.haveWin32Kbd {
 		t.Print(vt.PmWin32Input.Enable())
 	} else if t.haveKittyKbd {
-		if t.advancedKeys {
+		switch {
+		case t.advancedKeys:
 			t.Print(enableKittyKbdAdv)
-		} else {
+		case t.physicalKeys:
+			t.Print(enableKittyKbdPhy)
+		default:
 			t.Print(enableKittyKbd)
 		}
 	} else if t.haveXTermKbd {

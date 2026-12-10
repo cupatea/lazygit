@@ -399,8 +399,9 @@ func newEventKey(k Key, str string, mod ModMask, pressed bool, physical Key, rep
 		}
 
 		// Windows reports ModShift for shifted keys.  This is inconsistent
-		// with UNIX, lets harmonize this.
-		if mod == ModShift && str != "" && !advanced {
+		// with UNIX, lets harmonize this.  With a physical key, the shift is
+		// needed to tell which keys were pressed (see OptPhysicalKeys).
+		if mod == ModShift && str != "" && !advanced && physical == 0 {
 			mod = ModNone
 		}
 	}
