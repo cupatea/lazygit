@@ -1423,8 +1423,15 @@ func (ip *inputParser) handleCsi(mode rune, params []byte, intermediate []byte) 
 				pressed = false
 			}
 		}
-		if len(PSubs) > 0 && len(PSubs[0]) > 0 {
-			base := PSubs[0][0]
+		// The kitty keyboard protocol sends the key as
+		// unicode-key-code:shifted-key:base-layout-key, so the subparameters
+		// of the first parameter are the shifted key and the base layout
+		// key, in that order; either may be empty. The base layout key is
+		// the physical key, and is only sent when it differs from the key
+		// code, e.g. CSI 1081::113 u for the key that types й on a
+		// Ukrainian layout and q on a US one.
+		if len(PSubs) > 0 && len(PSubs[0]) > 1 {
+			base := PSubs[0][1]
 			if baseKey, ok := csiUKeys[base]; ok {
 				physical = baseKey.Key
 				if physical == KeyRune && baseKey.Rune != 0 {
